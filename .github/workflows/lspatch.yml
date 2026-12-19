@@ -1,0 +1,76 @@
+name: LSPatch APK
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 3 * * *'
+  push:
+    branches: [master]
+    paths: ['.github/workflows/lspatch.yml']
+permissions:
+  contents: read
+concurrency:
+  group: bbzq-lspatch
+  cancel-in-progress: false
+jobs:
+  sync:
+    if: github.repository == 'LWZsama/BBZQ' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      revision: ${{ steps.merge.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: merge
+        run: |
+          set -euo pipefail
+          branch=fix/lspatch-manager-compatibility
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch --no-tags https://github.com/HSSkyBoy/BBZQ.git refs/heads/master
+          upstream=$(git rev-parse FETCH_HEAD)
+          git switch -C master origin/master
+          git merge --no-edit "$upstream"
+          git switch -C "$branch" "origin/$branch"
+          git merge --no-edit "$upstream"
+          grep -q 'lspatchFrameworkGate(context, runtimeValues)' app/src/main/java/io/github/bbzq/RuntimeEnvironmentInfo.kt
+          grep -q 'frameworkGate(prefs, this, intent)' app/src/main/java/io/github/bbzq/SettingsActivity.kt
+          git push --atomic origin master "$branch"
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  build:
+    needs: sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.sync.outputs.revision }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: '21'
+          cache: gradle
+      - uses: android-actions/setup-android@v4.0.1
+        with:
+          cmdline-tools-version: 14742923
+          packages: ''
+      - run: sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Test and build ARM64
+        run: |
+          bash gradlew --no-daemon -PbbzqAbiFilters=arm64-v8a :app:testDebugUnitTest --tests 'io.github.bbzq.LspatchCompatibilityTest' :app:assembleDebug
+          apk=$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "$apk"
+          cp "$apk" BBZQ-LSPatch-arm64.apk
+          sha256sum BBZQ-LSPatch-arm64.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BBZQ-LSPatch-arm64-${{ needs.sync.outputs.revision }}
+          path: |
+            BBZQ-LSPatch-arm64.apk
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
