@@ -9,13 +9,14 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import io.github.bbzq.feats.symbol.BiliSymbolResolver
+import io.github.bbzq.prefs.ModuleRemotePreferences
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.service.XposedService
-import org.json.JSONObject
-import java.text.SimpleDateFormat
 import java.util.Base64
+import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.json.JSONObject
 
 object RuntimeEnvironmentInfo {
     private const val UNKNOWN = "unknown"
@@ -27,6 +28,7 @@ object RuntimeEnvironmentInfo {
     private val targetPackages = listOf(
         "tv.danmaku.bili",
         "com.bilibili.app.blue",
+        "com.bilibili.app.in",
         "top.nkbe.npatch",
     )
 
@@ -425,14 +427,20 @@ object RuntimeEnvironmentInfo {
             classifyRuntimeKind(name)
         }
         return when (kind) {
-            "lsposed" -> FrameworkGate.NEEDS_ROOT
-            "npatch", "vector", UNKNOWN -> FrameworkGate.ALLOWED
+            "lsposed" -> {
+                if (isDisguisedLsposed(prefs)) {
+                    FrameworkGate.BLOCKED
+                } else {
+                    FrameworkGate.NEEDS_ROOT
+                }
+            }
             // LSPatch 1.0 和 1.1 的宿主侧可能报告为 Vector。
             "lspatch" -> if (runtimeKind == "vector") {
                 lspatchFrameworkGate(context, runtimeValues)
             } else {
                 FrameworkGate.BLOCKED
             }
+            "npatch", "vector", UNKNOWN -> FrameworkGate.ALLOWED
             else -> FrameworkGate.BLOCKED
         }
     }
@@ -467,6 +475,24 @@ object RuntimeEnvironmentInfo {
         return runCatching {
             val config = String(Base64.getDecoder().decode(encoded), Charsets.UTF_8)
             JSONObject(config).opt("useManager") == true
+        }.getOrDefault(false)
+    }
+
+    private fun isDisguisedLsposed(prefs: SharedPreferences): Boolean {
+        val patchMode = readRuntimeString(prefs, ModuleSettings.KEY_RUNTIME_PATCH_MODE)
+        val hostSourceKind = readRuntimeString(prefs, ModuleSettings.KEY_RUNTIME_HOST_SOURCE_KIND)
+        if (patchMode == "integrated" || hostSourceKind == "lspatch-origin" || "lspatch" in hostSourceKind) {
+            return true
+        }
+        return runCatching {
+            val maps = java.io.File("/proc/self/maps")
+            if (maps.exists() && maps.canRead()) {
+                maps.bufferedReader().useLines { lines ->
+                    lines.any { line ->
+                        "liblspatch" in line || "/lspatch/" in line || "libsandhook" in line || "libwhale" in line
+                    }
+                }
+            } else false
         }.getOrDefault(false)
     }
 

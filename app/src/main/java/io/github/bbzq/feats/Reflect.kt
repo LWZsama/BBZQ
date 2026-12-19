@@ -46,7 +46,7 @@ fun Class<*>.allFieldsList(): List<Field> =
         var current: Class<*>? = this
         while (current != null && current != Any::class.java) {
             current.declaredFields.forEach { field ->
-                runCatching { field.isAccessible = true }
+                val _ = runCatching { field.isAccessible = true }
                 fields.add(field)
             }
             current = current.superclass
@@ -65,7 +65,7 @@ fun Class<*>.allMethodsList(): List<Method> =
             current.declaredMethods.forEach { method ->
                 val signature = method.name + method.parameterTypes.joinToString(prefix = "(", postfix = ")") { it.name }
                 if (seen.add(signature)) {
-                    runCatching { method.isAccessible = true }
+                    val _ = runCatching { method.isAccessible = true }
                     methods.add(method)
                 }
             }
@@ -212,3 +212,9 @@ private fun Class<*>.primitiveWrapper(): Class<*>? = when (this) {
     Char::class.javaPrimitiveType -> Char::class.javaObjectType
     else -> null
 }
+
+fun Method.safeInvoke(target: Any?, vararg args: Any?): Any? =
+    runCatching {
+        if (!isAccessible) isAccessible = true
+        invoke(target, *args)
+    }.getOrNull()

@@ -1,12 +1,11 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import java.util.Properties
 plugins {
     alias(libs.plugins.androidApplication)
-    id("org.jetbrains.kotlin.android")
-    id("org.lsposed.lsplugin.jgit") version "1.1" 
-    id("org.lsposed.lsplugin.resopt") version "1.6" 
+    id("org.lsposed.lsplugin.resopt") version "1.6"
     id("org.lsposed.lsplugin.apksign") version "1.4"
-    id("org.lsposed.lsplugin.apktransform") version "1.2" 
+    id("org.lsposed.lsplugin.apktransform") version "1.2"
 }
 
 fun gitOutput(vararg args: String): String? {
@@ -148,17 +147,17 @@ android {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
+}
 
-    kotlin {
-        compilerOptions {
-            jvmTarget.set(JvmTarget.JVM_21)
-            freeCompilerArgs.addAll(
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_21)
+        languageVersion.set(KotlinVersion.KOTLIN_2_5)
+        freeCompilerArgs.addAll(
             "-Xno-param-assertions",
             "-Xno-call-assertions",
             "-Xno-receiver-assertions",
-            "-language-version=2.0",
-            )
-        }
+        )
     }
 }
 
@@ -169,11 +168,13 @@ configurations.all {
 
 dependencies {
     compileOnly(libs.libxposed.api)
+    compileOnly(libs.libxposed.aidl)
     implementation(libs.libxposed.service)
     implementation(libs.dexkit)
     implementation(libs.okhttp)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+    implementation(libs.npatch.remote.api)
     testImplementation(libs.junit)
     testImplementation(libs.json)
 }

@@ -10,6 +10,7 @@ import android.view.Window
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import io.github.bbzq.ui.settings.dp
 
 class WoMicIntroActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,7 +33,7 @@ class WoMicIntroActivity : Activity() {
                     "下载 WO Mic 5.3",
                     "点击跳转到 Telegram 频道下载已适配的 WO Mic 5.3 安装包。",
                 ) {
-                    runCatching {
+                    val _ = runCatching {
                         startActivity(
                             Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/NPatch_HS/126541")),
                         )
