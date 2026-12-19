@@ -65,12 +65,62 @@ jobs:
           apk=$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "$apk"
           cp "$apk" BBZQ-LSPatch-arm64.apk
-          sha256sum BBZQ-LSPatch-arm64.apk > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: BBZQ-LSPatch-arm64-${{ needs.sync.outputs.revision }}
+          name: intermediate-debug
+          path: BBZQ-LSPatch-arm64.apk
+          if-no-files-found: error
+          retention-days: 1
+  sign:
+    needs: [sync, build]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: intermediate-debug
+          path: input
+      - name: Sign and verify APK
+        id: sign
+        shell: bash
+        env:
+          KEYSTORE: ${{ secrets.LSPATCH_SIGNING_STORE }}
+          STORE_PASSWORD: ${{ secrets.LSPATCH_SIGNING_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.LSPATCH_SIGNING_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.LSPATCH_SIGNING_ALIAS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          test -x "$signer"
+          apk=BBZQ-LSPatch-arm64.apk
+          if [[ -n "$KEYSTORE" ]]; then
+            key=$(mktemp)
+            trap 'rm -f "$key"' EXIT
+            printf '%s' "$KEYSTORE" | base64 -d > "$key"
+            unset KEYSTORE
+            export STORE_PASSWORD="${STORE_PASSWORD:-android}"
+            export KEY_PASSWORD="${KEY_PASSWORD:-$STORE_PASSWORD}"
+            "$signer" sign --ks "$key" --ks-key-alias "${KEY_ALIAS:-androiddebugkey}" \
+              --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+              --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
+              --out "$apk" "input/$apk"
+            mode=fixed
+          else
+            echo "::warning::No signing store configured. This APK uses a temporary debug certificate."
+            cp "input/$apk" "$apk"
+            mode=temporary
+          fi
+          "$signer" verify --verbose --print-certs "$apk" | tee certificate.txt
+          grep -F 'certificate SHA-256 digest:' certificate.txt >> "$GITHUB_STEP_SUMMARY"
+          sha256sum "$apk" > SHA256SUMS
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BBZQ-LSPatch-arm64-${{ steps.sign.outputs.mode }}-${{ needs.sync.outputs.revision }}
           path: |
             BBZQ-LSPatch-arm64.apk
             SHA256SUMS
+            certificate.txt
           if-no-files-found: error
           retention-days: 30
