@@ -45,6 +45,7 @@ import io.github.bbzq.feats.hook.player.AiDeclaredVideoHook
 import io.github.bbzq.feats.hook.player.AllowMiniPlayHook
 import io.github.bbzq.feats.hook.player.AutoLikeHook
 import io.github.bbzq.feats.hook.player.BackgroundPlayHook
+import io.github.bbzq.feats.hook.player.DefaultPlaybackSpeedHook
 import io.github.bbzq.feats.hook.player.LongPressSpeedLockHook
 import io.github.bbzq.feats.hook.player.MediaSessionFixHook
 import io.github.bbzq.feats.hook.player.PlayArcConfHook
@@ -250,6 +251,7 @@ object RoamingRuntime {
                 ::VideoDetailRelateFilterHook,
                 ::VideoMentionHook,
                 ::PlayerUiHook,
+                ::DefaultPlaybackSpeedHook,
                 ::TripleSpeedHook,
                 ::LongPressSpeedLockHook,
                 ::TryFreeQualityHook,
@@ -295,7 +297,10 @@ object RoamingRuntime {
         activeHooks = hooks.map { it(env) }
         activeHooks.forEach { hook ->
             runCatching { hook.startOnce() }
-                .onFailure { env.log("Hook failed: ${hook.javaClass.simpleName}", it) }
+                .onFailure {
+                    HookHealthTracker.recordStartFailure(hook.javaClass.simpleName, it)
+                    env.log("Hook failed: ${hook.javaClass.simpleName}", it)
+                }
         }
 
         if (processScope == ProcessScope.WEB) {
@@ -477,7 +482,14 @@ abstract class BaseRoamingHook(
             if (!startedWhileAllowed.compareAndSet(false, true)) return
             started.set(true)
         }
-        startHook()
+        val tag = javaClass.simpleName
+        HookHealthTracker.withTag(tag) {
+            try {
+                startHook()
+            } finally {
+                HookHealthTracker.recordInstalledFlag(tag, isInstalled)
+            }
+        }
     }
 
     abstract fun startHook()
